@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>인스타 카드뉴스 AI 메이커</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- html2canvas for PNG Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <!-- JSZip for Batch Download -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Google Fonts: Pretendard & Noto Sans KR -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            background-color: #f8fafc;
+        }
+        /* 인스타그램 4:5 비율 유지 */
+        .aspect-4-5 {
+            aspect-ratio: 4 / 5;
+        }
+        /* 스크롤바 커스텀 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* 카드 전환 애니메이션 */
+        .card-transition {
+            transition: all 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 flex items-center justify-center text-white shadow-sm">
+                    <i data-lucide="layers" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg tracking-tight text-slate-900">InstaCard AI</h1>
+                    <p class="text-[11px] text-slate-500 hidden sm:block">인스타그램 4:5 카드뉴스 자동 생성기</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="downloadAllBtn" disabled class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition shadow-sm">
+                    <i data-lucide="folder-down" class="w-4 h-4"></i>
+                    <span>전체 다운로드 (ZIP)</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 알림 메시지 토스트 -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-sm font-medium">
+            <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-pink-400"></i>
+            <span id="toastMessage">알림 메시지</span>
+        </div>
+    </div>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            
+            <!-- 좌측: 설정 및 컨트롤 패널 (4칸) -->
+            <div class="lg:col-span-4 bg-white rounded-3xl p-6 shadow-sm border border-slate-200/80 space-y-6">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2 mb-1">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-pink-500"></i>
+                        카드뉴스 기획 설정
+                    </h2>
+                    <p class="text-xs text-slate-500">주제와 장수를 입력하면 AI가 흐름에 맞게 구성합니다.</p>
+                </div>
+
+                <!-- 주제 입력 -->
+                <div class="space-y-2">
+                    <label for="topicInput" class="block text-sm font-semibold text-slate-700">카드뉴스 주제</label>
+                    <textarea id="topicInput" rows="3" placeholder="예: 직장인을 위한 아침 10분 미라클 모닝 루틴, 초보자를 위한 미국 배당주 투자 시작법..." class="w-full px-3.5 py-3 rounded-2xl border border-slate-200 focus:border-pink-500 focus:ring-2 focus:ring-pink-500/20 outline-none text-sm resize-none transition"></textarea>
+                </div>
+
+                <!-- 카드 개수 슬라이더 (5 ~ 10장) -->
+                <div class="space-y-2">
+                    <div class="flex justify-between items-center">
+                        <label for="countRange" class="text-sm font-semibold text-slate-700">카드 개수</label>
+                        <span class="px-2.5 py-0.5 rounded-full bg-pink-50 text-pink-600 font-bold text-xs border border-pink-100">
+                            총 <span id="countDisplay">7</span>장
+                        </span>
+                    </div>
+                    <input type="range" id="countRange" min="5" max="10" value="7" class="w-full accent-pink-500 cursor-pointer h-2 bg-slate-100 rounded-lg">
+                    <div class="flex justify-between text-[11px] text-slate-400 px-1">
+                        <span>5장</span>
+                        <span>6장</span>
+                        <span>7장</span>
+                        <span>8장</span>
+                        <span>9장</span>
+                        <span>10장</span>
+                    </div>
+                </div>
+
+                <!-- 단색 배경 컬러 선택 -->
+                <div class="space-y-3">
+                    <div class="flex justify-between items-center">
+                        <label class="text-sm font-semibold text-slate-700">배경 단색 테마</label>
+                        <span id="colorHexDisplay" class="text-xs font-mono text-slate-500 uppercase">#1E293B</span>
+                    </div>
+                    
+                    <!-- 프리셋 팔레트 -->
+                    <div class="grid grid-cols-6 gap-2.5" id="colorPresets">
+                        <button type="button" data-color="#1E293B" class="color-btn w-full aspect-square rounded-xl bg-[#1E293B] ring-2 ring-offset-2 ring-slate-900 transition-transform hover:scale-105" title="딥 슬레이트"></button>
+                        <button type="button" data-color="#FAF7F2" class="color-btn w-full aspect-square rounded-xl bg-[#FAF7F2] border border-slate-200 transition-transform hover:scale-105" title="웜 아이보리"></button>
+                        <button type="button" data-color="#FFF1F2" class="color-btn w-full aspect-square rounded-xl bg-[#FFF1F2] border border-rose-200 transition-transform hover:scale-105" title="소프트 로즈"></button>
+                        <button type="button" data-color="#EFF6FF" class="color-btn w-full aspect-square rounded-xl bg-[#EFF6FF] border border-blue-200 transition-transform hover:scale-105" title="클린 블루"></button>
+                        <button type="button" data-color="#ECFDF5" class="color-btn w-full aspect-square rounded-xl bg-[#ECFDF5] border border-emerald-200 transition-transform hover:scale-105" title="민트 에메랄드"></button>
+                        <button type="button" data-color="#4F46E5" class="color-btn w-full aspect-square rounded-xl bg-[#4F46E5] transition-transform hover:scale-105" title="로열 인디고"></button>
+                        <button type="button" data-color="#0F766E" class="color-btn w-full aspect-square rounded-xl bg-[#0F766E] transition-transform hover:scale-105" title="딥 틸"></button>
+                        <button type="button" data-color="#B45309" class="color-btn w-full aspect-square rounded-xl bg-[#B45309] transition-transform hover:scale-105" title="앰버 브라운"></button>
+                        <button type="button" data-color="#BE185D" class="color-btn w-full aspect-square rounded-xl bg-[#BE185D] transition-transform hover:scale-105" title="비비드 핑크"></button>
+                        <button type="button" data-color="#18181B" class="color-btn w-full aspect-square rounded-xl bg-[#18181B] transition-transform hover:scale-105" title="리얼 블랙"></button>
+                        <button type="button" data-color="#FEFCE8" class="color-btn w-full aspect-square rounded-xl bg-[#FEFCE8] border border-yellow-200 transition-transform hover:scale-105" title="버터 옐로우"></button>
+                        <!-- 커스텀 컬러 피커 -->
+                        <label class="relative w-full aspect-square rounded-xl border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer hover:border-pink-500 transition overflow-hidden" title="직접 색상 선택">
+                            <i data-lucide="pipette" class="w-4 h-4 text-slate-500"></i>
+                            <input type="color" id="customColorPicker" value="#1E293B" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer">
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 계정명/워터마크 (선택) -->
+                <div class="space-y-1.5">
+                    <label for="handleInput" class="block text-xs font-semibold text-slate-600">하단 계정명 / 출처 표기 (선택)</label>
+                    <input type="text" id="handleInput" value="@my_insight_note" placeholder="@instagram_id" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-pink-500 outline-none text-sm transition">
+                </div>
+
+                <!-- 생성 버튼 -->
+                <button id="generateBtn" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 text-white font-bold text-sm shadow-md hover:shadow-lg hover:opacity-95 active:scale-[0.99] transition flex items-center justify-center gap-2">
+                    <i data-lucide="wand-2" class="w-4 h-4"></i>
+                    <span>카드뉴스 자동 생성하기</span>
+                </button>
+            </div>
+
+            <!-- 우측: 프리뷰 캐러셀 및 편집 영역 (8칸) -->
+            <div class="lg:col-span-8 flex flex-col items-center">
+                
+                <!-- 상단 상태 바 -->
+                <div class="w-full flex flex-wrap items-center justify-between gap-3 mb-4 bg-white px-5 py-3 rounded-2xl border border-slate-200/80 shadow-sm">
+                    <div class="flex items-center gap-2">
+                        <span id="cardRoleBadge" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">표지 (1 / 7)</span>
+                        <span class="text-xs text-slate-500 hidden sm:inline">카드의 텍스트를 클릭해 직접 수정할 수 있습니다</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button id="downloadCurrentBtn" disabled class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-pink-50 text-pink-600 hover:bg-pink-100 border border-pink-200 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>현재 카드 PNG 저장</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3-카드 캐러셀 프리뷰 스테이지 (이전 카드 - 현재 카드 - 다음 카드) -->
+                <div class="relative w-full overflow-hidden py-4 flex items-center justify-center min-h-[460px] sm:min-h-[540px]">
+                    
+                    <!-- 로딩 오버레이 -->
+                    <div id="loadingOverlay" class="hidden absolute inset-0 z-30 bg-slate-50/90 backdrop-blur-sm rounded-3xl flex flex-col items-center justify-center p-6 text-center">
+                        <div class="w-12 h-12 border-4 border-pink-200 border-t-pink-500 rounded-full animate-spin mb-4"></div>
+                        <p class="font-bold text-slate-800 text-base mb-1">AI가 카드뉴스를 기획하고 있습니다...</p>
+                        <p class="text-xs text-slate-500">후킹 제목부터 핵심 요약까지 최적의 문구를 작성 중입니다.</p>
+                    </div>
+
+                    <!-- 좌측 네비게이션 버튼 -->
+                    <button id="prevBtn" aria-label="이전 카드" class="absolute left-1 sm:left-3 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/95 shadow-lg border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-50 hover:scale-105 disabled:opacity-30 disabled:pointer-events-none transition">
+                        <i data-lucide="chevron-left" class="w-6 h-6"></i>
+                    </button>
+
+                    <!-- 카드 트랙 컨테이너 -->
+                    <div class="flex items-center justify-center gap-4 sm:gap-6 w-full px-8 sm:px-14">
+                        
+                        <!-- 이전 카드 미리보기 (축소/흐림) -->
+                        <div id="prevCardPreview" class="hidden md:flex flex-col justify-between w-48 aspect-4-5 rounded-2xl p-5 shadow-md opacity-45 scale-90 cursor-pointer hover:opacity-70 transition select-none shrink-0 overflow-hidden" title="이전 카드로 이동">
+                            <!-- JS로 동적 렌더링 -->
+                        </div>
+
+                        <!-- 현재 메인 카드 (4:5 비율) -->
+                        <div id="activeCardWrapper" class="w-full max-w-[360px] sm:max-w-[400px] shrink-0 shadow-2xl rounded-2xl overflow-hidden ring-1 ring-black/5">
+                            <div id="activeCard" class="w-full aspect-4-5 p-7 sm:p-9 flex flex-col justify-between relative transition-colors duration-300">
+                                <!-- JS로 동적 렌더링 -->
+                            </div>
+                        </div>
+
+                        <!-- 다음 카드 미리보기 (축소/흐림) -->
+                        <div id="nextCardPreview" class="hidden md:flex flex-col justify-between w-48 aspect-4-5 rounded-2xl p-5 shadow-md opacity-45 scale-90 cursor-pointer hover:opacity-70 transition select-none shrink-0 overflow-hidden" title="다음 카드로 이동">
+                            <!-- JS로 동적 렌더링 -->
+                        </div>
+
+                    </div>
+
+                    <!-- 우측 네비게이션 버튼 -->
+                    <button id="nextBtn" aria-label="다음 카드" class="absolute right-1 sm:right-3 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/95 shadow-lg border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-50 hover:scale-105 disabled:opacity-30 disabled:pointer-events-none transition">
+                        <i data-lucide="chevron-right" class="w-6 h-6"></i>
+                    </button>
+                </div>
+
+                <!-- 하단 인디케이터 닷 & 썸네일 스트립 -->
+                <div class="w-full max-w-xl mt-2 flex flex-col items-center gap-3">
+                    <div id="dotsContainer" class="flex items-center justify-center gap-1.5 flex-wrap">
+                        <!-- JS로 동적 생성 -->
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- 오프스크린 고해상도 렌더링 컨테이너 (PNG 내보내기 전용: 1080x1350 비율) -->
+    <div id="exportSandbox" class="fixed -left-[9999px] top-0 pointer-events-none"></div>
+
+    <script>
+        // 아이콘 초기화
+        lucide.createIcons();
+
+        // 앱 상태 관리
+        const state = {
+            topic: '',
+            cardCount: 7,
+            bgColor: '#1E293B',
+            handle: '@my_insight_note',
+            currentIndex: 0,
+            isGenerated: false,
+            cards: [
+                {
+                    type: 'cover',
+                    tag: 'INSIGHT GUIDE',
+                    title: '주제를 입력하고\n카드뉴스를 만들어보세요',
+                    body: '왼쪽 패널에서 원하는 주제와 장수를 선택하면 첫 장부터 마지막 행동 유도까지 자동으로 완성됩니다.'
+                },
+                {
+                    type: 'content',
+                    number: '01',
+                    title: '한 장에 하나의 핵심만',
+                    body: '인스타그램 독자들이 빠르게 스와이프하며 읽을 수 있도록 간결하고 명확한 한국어 문장으로 구성합니다.'
+                },
+                {
+                    type: 'content',
+                    number: '02',
+                    title: '일관된 단색 배경 디자인',
+                    body: '선택한 단색 배경에 맞춰 글자 색상의 명도 대비가 자동으로 조절되어 뛰어난 가독성을 제공합니다.'
+                },
+                {
+                    type: 'content',
+                    number: '03',
+                    title: '자유로운 텍스트 수정',
+                    body: '생성된 문구가 마음에 들지 않나요? 카드 위의 제목이나 본문을 클릭해 바로 원하는 대로 수정하세요.'
+                },
+                {
+                    type: 'outro',
+                    tag: 'SUMMARY & ACTION',
+                    title: '오늘 내용이 도움 되셨나요?',
+                    body: '저장해두고 필요할 때마다 꺼내보세요.\n팔로우하고 더 유익한 인사이트를 받아보세요!'
+                }
+            ]
+        };
+
+        // DOM 요소 참조
+        const topicInput = document.getElementById('topicInput');
+        const countRange = document.getElementById('countRange');
+        const countDisplay = document.getElementById('countDisplay');
+        const colorHexDisplay = document.getElementById('colorHexDisplay');
+        const customColorPicker = document.getElementById('customColorPicker');
+        const handleInput = document.getElementById('handleInput');
+        const generateBtn = document.getElementById('generateBtn');
+        const downloadCurrentBtn = document.getElementById('downloadCurrentBtn');
+        const downloadAllBtn = document.getElementById('downloadAllBtn');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        
+        const activeCard = document.getElementById('activeCard');
+        const prevCardPreview = document.getElementById('prevCardPreview');
+        const nextCardPreview = document.getElementById('nextCardPreview');
+        const prevBtn = document.getElementById('prevBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const cardRoleBadge = document.getElementById('cardRoleBadge');
+        const dotsContainer = document.getElementById('dotsContainer');
+
+        // 토스트 알림 함수
+        function showToast(message, iconName = 'check-circle-2') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            const toastIcon = document.getElementById('toastIcon');
+            
+            toastMessage.textContent = message;
+            toastIcon.setAttribute('data-lucide', iconName);
+            lucide.createIcons();
+            
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        // 배경색 밝기 계산 (어두운 배경인지 밝은 배경인지 판별하여 텍스트/포인트 컬러 반환)
+        function getContrastTheme(hexColor) {
+            const hex = hexColor.replace('#', '');
+            const r = parseInt(hex.substring(0, 2), 16);
+            const g = parseInt(hex.substring(2, 4), 16);
+            const b = parseInt(hex.substring(4, 6), 16);
+            // YIQ 명도 공식
+            const yiq = ((r * 299) + (g * 587) + (b * 114)) / 1000;
+            const isDark = yiq < 145;
+
+            return isDark ? {
+                isDark: true,
+                textPrimary: '#FFFFFF',
+                textSecondary: 'rgba(255, 255, 255, 0.82)',
+                textMuted: 'rgba(255, 255, 255, 0.55)',
+                accentBg: 'rgba(255, 255, 255, 0.14)',
+                accentText: '#FDE047', // 옐로우 포인트
+                borderColor: 'rgba(255, 255, 255, 0.18)'
+            } : {
+                isDark: false,
+                textPrimary: '#0F172A',
+                textSecondary: '#334155',
+                textMuted: '#64748B',
+                accentBg: 'rgba(15, 23, 42, 0.07)',
+                accentText: '#E11D48', // 로즈 핑크 포인트
+                borderColor: 'rgba(15, 23, 42, 0.12)'
+            };
+        }
+
+        // 개별 카드 내부 HTML 생성 함수 (메인 카드 & 고해상도 내보내기 공용)
+        function buildCardInnerHTML(card, index, total, isEditable = true, scaleMultiplier = 1) {
+            const theme = getContrastTheme(state.bgColor);
+            const editAttr = isEditable ? 'contenteditable="true" spellcheck="false"' : '';
+            const hoverClass = isEditable ? 'hover:ring-2 hover:ring-pink-400/50 rounded-lg transition px-1 -mx-1 cursor-text' : '';
+
+            // 상단 헤더 영역 (페이지 번호 및 뱃지)
+            let headerHTML = '';
+            if (card.type === 'cover') {
+                headerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span style="background-color: ${theme.accentBg}; color: ${theme.accentText};" class="px-3 py-1 rounded-full text-xs font-extrabold tracking-wider uppercase">
+                            ${card.tag || 'CARD NEWS'}
+                        </span>
+                        <span style="color: ${theme.textMuted};" class="text-xs font-semibold">1 / ${total}</span>
+                    </div>
+                `;
+            } else if (card.type === 'outro') {
+                headerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span style="background-color: ${theme.accentBg}; color: ${theme.accentText};" class="px-3 py-1 rounded-full text-xs font-extrabold tracking-wider uppercase">
+                            ${card.tag || 'SUMMARY'}
+                        </span>
+                        <span style="color: ${theme.textMuted};" class="text-xs font-semibold">${total} / ${total}</span>
+                    </div>
+                `;
+            } else {
+                const numStr = String(index).padStart(2, '0');
+                headerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span style="color: ${theme.accentText}; border-color: ${theme.borderColor};" class="text-sm font-black tracking-tight border-b-2 pb-0.5">
+                            POINT ${numStr}
+                        </span>
+                        <span style="color: ${theme.textMuted};" class="text-xs font-semibold">${index + 1} / ${total}</span>
+                    </div>
+                `;
+            }
+
+            // 중앙 메인 텍스트 영역
+            let centerHTML = '';
+            if (card.type === 'cover') {
+                centerHTML = `
+                    <div class="my-auto py-4 space-y-4">
+                        <h2 data-field="title" ${editAttr} style="color: ${theme.textPrimary};" class="text-2xl sm:text-[28px] font-black leading-[1.3] tracking-tight whitespace-pre-line break-keep ${hoverClass}">${card.title}</h2>
+                        <div style="background-color: ${theme.accentText};" class="w-10 h-1 rounded-full"></div>
+                        <p data-field="body" ${editAttr} style="color: ${theme.textSecondary};" class="text-sm sm:text-[15px] font-medium leading-relaxed whitespace-pre-line break-keep ${hoverClass}">${card.body}</p>
+                    </div>
+                `;
+            } else if (card.type === 'outro') {
+                centerHTML = `
+                    <div class="my-auto py-4 space-y-4">
+                        <h2 data-field="title" ${editAttr} style="color: ${theme.textPrimary};" class="text-xl sm:text-2xl font-extrabold leading-[1.35] tracking-tight whitespace-pre-line break-keep ${hoverClass}">${card.title}</h2>
+                        <div style="background-color: ${theme.accentBg}; border-color: ${theme.borderColor};" class="p-4 rounded-2xl border">
+                            <p data-field="body" ${editAttr} style="color: ${theme.textPrimary};" class="text-sm sm:text-[15px] font-semibold leading-relaxed whitespace-pre-line break-keep ${hoverClass}">${card.body}</p>
+                        </div>
+                    </div>
+                `;
+            } else {
+                centerHTML = `
+                    <div class="my-auto py-4 space-y-3.5">
+                        <h2 data-field="title" ${editAttr} style="color: ${theme.textPrimary};" class="text-xl sm:text-[23px] font-extrabold leading-[1.35] tracking-tight whitespace-pre-line break-keep ${hoverClass}">${card.title}</h2>
+                        <p data-field="body" ${editAttr} style="color: ${theme.textSecondary};" class="text-sm sm:text-[15px] font-normal leading-[1.65] whitespace-pre-line break-keep ${hoverClass}">${card.body}</p>
+                    </div>
+                `;
+            }
+
+            // 하단 푸터 영역 (계정명 & 스와이프 유도)
+            const swipeIndicator = index < total - 1 
+                ? `<span style="color: ${theme.textMuted};" class="text-[11px] font-medium flex items-center gap-1">밀어서 계속 보기 →</span>`
+                : `<span style="color: ${theme.accentText};" class="text-[11px] font-bold">저장 & 공유하기</span>`;
+
+            const footerHTML = `
+                <div style="border-color: ${theme.borderColor};" class="pt-3 border-t flex items-center justify-between">
+                    <span style="color: ${theme.textMuted};" class="text-xs font-semibold tracking-tight">${state.handle || ''}</span>
+                    ${swipeIndicator}
+                </div>
+            `;
+
+            return `${headerHTML}${centerHTML}${footerHTML}`;
+        }
+
+        // 미리보기 미니 카드 HTML 생성
+        function buildMiniPreviewHTML(card, index, total) {
+            const theme = getContrastTheme(state.bgColor);
+            const label = card.type === 'cover' ? '표지' : (card.type === 'outro' ? '마무리' : `핵심 ${index}`);
+            return `
+                <div class="flex justify-between items-center">
+                    <span style="color: ${theme.accentText};" class="text-[10px] font-bold">${label}</span>
+                    <span style="color: ${theme.textMuted};" class="text-[10px]">${index + 1}/${total}</span>
+                </div>
+                <div class="my-auto">
+                    <p style="color: ${theme.textPrimary};" class="text-xs font-bold line-clamp-3 leading-snug mb-1.5 break-keep">${card.title}</p>
+                    <p style="color: ${theme.textSecondary};" class="text-[10px] line-clamp-3 leading-normal break-keep">${card.body}</p>
+                </div>
+                <div style="color: ${theme.textMuted};" class="text-[9px] truncate">${state.handle || ''}</div>
+            `;
+        }
+
+        // 전체 UI 렌더링 업데이트
+        function renderCarousel() {
+            const total = state.cards.length;
+            const idx = state.currentIndex;
+            const currentCard = state.cards[idx];
+
+            // 1. 현재 메인 카드 렌더링
+            activeCard.style.backgroundColor = state.bgColor;
+            activeCard.innerHTML = buildCardInnerHTML(currentCard, idx, total, true);
+
+            // 인라인 편집 이벤트 바인딩
+            activeCard.querySelectorAll('[contenteditable="true"]').forEach(el => {
+                el.addEventListener('blur', (e) => {
+                    const field = e.target.getAttribute('data-field');
+                    state.cards[idx][field] = e.target.innerText.trim();
+                    renderSidePreviews();
+                });
+            });
+
+            // 2. 상단 역할 뱃지 업데이트
+            let roleText = '';
+            if (idx === 0) roleText = `첫 장 · 제목 & 후킹 (1 / ${total})`;
+            else if (idx === total - 1) roleText = `마지막 장 · 요약 & 행동 유도 (${total} / ${total})`;
+            else roleText = `핵심 내용 ${idx} (${idx + 1} / ${total})`;
+            cardRoleBadge.textContent = roleText;
+
+            // 3. 이전/다음 미리보기 카드 렌더링
+            renderSidePreviews();
+
+            // 4. 네비게이션 버튼 활성화 상태
+            prevBtn.disabled = idx === 0;
+            nextBtn.disabled = idx === total - 1;
+
+            // 5. 하단 인디케이터 닷 렌더링
+            dotsContainer.innerHTML = '';
+            state.cards.forEach((_, i) => {
+                const dot = document.createElement('button');
+                dot.type = 'button';
+                dot.ariaLabel = `${i + 1}번 카드로 이동`;
+                dot.className = i === idx 
+                    ? 'w-6 h-2 rounded-full bg-pink-500 transition-all' 
+                    : 'w-2 h-2 rounded-full bg-slate-300 hover:bg-slate-400 transition-all';
+                dot.addEventListener('click', () => {
+                    state.currentIndex = i;
+                    renderCarousel();
+                });
+                dotsContainer.appendChild(dot);
+            });
+        }
+
+        function renderSidePreviews() {
+            const total = state.cards.length;
+            const idx = state.currentIndex;
+
+            // 이전 카드
+            if (idx > 0) {
+                prevCardPreview.style.visibility = 'visible';
+                prevCardPreview.style.backgroundColor = state.bgColor;
+                prevCardPreview.innerHTML = buildMiniPreviewHTML(state.cards[idx - 1], idx - 1, total);
+            } else {
+                prevCardPreview.style.visibility = 'hidden';
+            }
+
+            // 다음 카드
+            if (idx < total - 1) {
+                nextCardPreview.style.visibility = 'visible';
+                nextCardPreview.style.backgroundColor = state.bgColor;
+                nextCardPreview.innerHTML = buildMiniPreviewHTML(state.cards[idx + 1], idx + 1, total);
+            } else {
+                nextCardPreview.style.visibility = 'hidden';
+            }
+        }
+
+        // Gemini API 호출 (Exponential Backoff 포함)
+        async function generateCardNewsContent(topic, count) {
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+            const middleCount = count - 2;
+            const systemInstruction = `당신은 팔로워를 사로잡는 인스타그램 카드뉴스 전문 에디터입니다.
+주어진 주제에 맞춰 총 ${count}장의 카드뉴스 원고를 한국어로 자연스럽고 간결하게 작성하세요.
+
+[엄격한 구성 규칙]
+1. 1번 카드 (type: "cover"): 시선을 끄는 임팩트 있는 짧은 제목(title)과 독자의 호기심을 자극하는 짧은 후킹 문장(body)으로 구성하세요.
+2. 2번 ~ ${count - 1}번 카드 (총 ${middleCount}장, type: "content"): 한 장당 하나의 핵심 메시지만 담으세요. 제목(title)은 15자 이내로 명확하게, 본문(body)은 모바일에서 읽기 편하도록 2~3문장(약 60~90자 내외)으로 간결하게 작성하세요.
+3. ${count}번 마지막 카드 (type: "outro"): 전체 핵심 요약(title)과 저장, 공유, 댓글, 팔로우 등을 자연스럽게 유도하는 행동 유도 문장(body)으로 구성하세요.
+4. 모든 문구는 군더더기 없이 세련되고 읽기 쉬운 구어체/해요체 또는 간결한 명사형 종결을 일관되게 사용하세요.`;
+
+            const userQuery = `주제: "${topic}"\n총 카드 개수: ${count}장`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "ARRAY",
+                        items: {
+                            type: "OBJECT",
+                            properties: {
+                                type: { type: "STRING", enum: ["cover", "content", "outro"] },
+                                tag: { type: "STRING" },
+                                title: { type: "STRING" },
+                                body: { type: "STRING" }
+                            },
+                            required: ["type", "title", "body"]
+                        }
+                    }
+                }
+            };
+
+            let delay = 1000;
+            for (let attempt = 0; attempt < 5; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (text) {
+                        const parsed = JSON.parse(text);
+                        // 개수 보정 및 타입 강제 지정
+                        return parsed.slice(0, count).map((item, idx) => ({
+                            ...item,
+                            type: idx === 0 ? 'cover' : (idx === count - 1 ? 'outro' : 'content')
+                        }));
+                    }
+                    throw new Error("Empty response from model");
+                } catch (err) {
+                    if (attempt === 4) throw err;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        // 고해상도 PNG 캔버스 생성 함수 (4:5 비율 = 720x900px 렌더링 후 캡처)
+        async function renderCardToDataURL(cardIndex) {
+            const sandbox = document.getElementById('exportSandbox');
+            const cardData = state.cards[cardIndex];
+            const total = state.cards.length;
+
+            // 4:5 비율의 고해상도 DOM 생성 (360x450 기준으로 scale: 3 적용 시 1080x1350 인스타 권장 해상도 출력)
+            const cardEl = document.createElement('div');
+            cardEl.style.width = '360px';
+            cardEl.style.height = '450px';
+            cardEl.style.backgroundColor = state.bgColor;
+            cardEl.className = 'p-8 flex flex-col justify-between font-sans';
+            cardEl.innerHTML = buildCardInnerHTML(cardData, cardIndex, total, false);
+
+            sandbox.innerHTML = '';
+            sandbox.appendChild(cardEl);
+
+            // 폰트 및 레이아웃 안정화 대기
+            await new Promise(r => setTimeout(r, 50));
+
+            const canvas = await html2canvas(cardEl, {
+                scale: 3, // 1080 x 1350px 고화질 출력
+                useCORS: true,
+                backgroundColor: state.bgColor,
+                logging: false
+            });
+
+            sandbox.innerHTML = '';
+            return canvas.toDataURL('image/png');
+        }
+
+        // 단일 카드 PNG 다운로드
+        async function downloadSingleCard(index) {
+            try {
+                downloadCurrentBtn.disabled = true;
+                showToast(`${index + 1}번 카드 이미지를 생성 중입니다...`, 'loader');
+                
+                const dataUrl = await renderCardToDataURL(index);
+                const link = document.createElement('a');
+                const safeTopic = (state.topic || 'cardnews').slice(0, 15).replace(/[^a-zA-Z0-9가-힣]/g, '_');
+                link.download = `${safeTopic}_${String(index + 1).padStart(2, '0')}.png`;
+                link.href = dataUrl;
+                link.click();
+
+                showToast(`${index + 1}번 카드가 PNG로 저장되었습니다!`);
+            } catch (error) {
+                console.error(error);
+                showToast('이미지 저장 중 오류가 발생했습니다.', 'alert-circle');
+            } finally {
+                downloadCurrentBtn.disabled = false;
+            }
+        }
+
+        // 전체 카드 ZIP 다운로드
+        async function downloadAllCards() {
+            try {
+                downloadAllBtn.disabled = true;
+                const originalText = downloadAllBtn.innerHTML;
+                downloadAllBtn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>압축 중...</span>`;
+                lucide.createIcons();
+
+                showToast(`총 ${state.cards.length}장의 카드를 고화질 PNG로 변환 중입니다...`, 'sparkles');
+
+                const zip = new JSZip();
+                const safeTopic = (state.topic || 'instacard').slice(0, 15).replace(/[^a-zA-Z0-9가-힣]/g, '_');
+
+                for (let i = 0; i < state.cards.length; i++) {
+                    const dataUrl = await renderCardToDataURL(i);
+                    const base64Data = dataUrl.split(',')[1];
+                    zip.file(`${safeTopic}_${String(i + 1).padStart(2, '0')}.png`, base64Data, { base64: true });
+                }
+
+                const content = await zip.generateAsync({ type: 'blob' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = `${safeTopic}_전체_${state.cards.length}장.zip`;
+                link.click();
+
+                showToast('전체 카드뉴스 ZIP 파일 다운로드가 완료되었습니다!');
+                downloadAllBtn.innerHTML = originalText;
+                lucide.createIcons();
+            } catch (error) {
+                console.error(error);
+                showToast('전체 다운로드 중 오류가 발생했습니다.', 'alert-circle');
+            } finally {
+                downloadAllBtn.disabled = false;
+            }
+        }
+
+        // 이벤트 리스너 설정
+        countRange.addEventListener('input', (e) => {
+            state.cardCount = parseInt(e.target.value, 10);
+            countDisplay.textContent = state.cardCount;
+        });
+
+        // 프리셋 색상 버튼 클릭
+        document.querySelectorAll('.color-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const selectedColor = btn.getAttribute('data-color');
+                updateBackgroundColor(selectedColor);
+                
+                document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('ring-2', 'ring-offset-2', 'ring-slate-900'));
+                btn.classList.add('ring-2', 'ring-offset-2', 'ring-slate-900');
+            });
+        });
+
+        // 커스텀 컬러 피커 변경
+        customColorPicker.addEventListener('input', (e) => {
+            document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('ring-2', 'ring-offset-2', 'ring-slate-900'));
+            updateBackgroundColor(e.target.value);
+        });
+
+        function updateBackgroundColor(hex) {
+            state.bgColor = hex.toUpperCase();
+            colorHexDisplay.textContent = state.bgColor;
+            customColorPicker.value = state.bgColor;
+            renderCarousel();
+        }
+
+        handleInput.addEventListener('input', (e) => {
+            state.handle = e.target.value;
+            renderCarousel();
+        });
+
+        // 생성 버튼 클릭
+        generateBtn.addEventListener('click', async () => {
+            const topic = topicInput.value.trim();
+            if (!topic) {
+                showToast('카드뉴스 주제를 먼저 입력해주세요!', 'alert-circle');
+                topicInput.focus();
+                return;
+            }
+
+            state.topic = topic;
+            loadingOverlay.classList.remove('hidden');
+            generateBtn.disabled = true;
+
+            try {
+                const generatedCards = await generateCardNewsContent(topic, state.cardCount);
+                state.cards = generatedCards;
+                state.currentIndex = 0;
+                state.isGenerated = true;
+
+                downloadCurrentBtn.disabled = false;
+                downloadAllBtn.disabled = false;
+
+                renderCarousel();
+                showToast(`총 ${state.cardCount}장의 카드뉴스가 완성되었습니다!`);
+            } catch (error) {
+                console.error('Generation failed:', error);
+                showToast('카드뉴스 생성에 실패했습니다. 다시 시도해주세요.', 'alert-circle');
+            } finally {
+                loadingOverlay.classList.add('hidden');
+                generateBtn.disabled = false;
+            }
+        });
+
+        // 이전 / 다음 버튼 및 미리보기 카드 클릭
+        prevBtn.addEventListener('click', () => {
+            if (state.currentIndex > 0) {
+                state.currentIndex--;
+                renderCarousel();
+            }
+        });
+
+        nextBtn.addEventListener('click', () => {
+            if (state.currentIndex < state.cards.length - 1) {
+                state.currentIndex++;
+                renderCarousel();
+            }
+        });
+
+        prevCardPreview.addEventListener('click', () => {
+            if (state.currentIndex > 0) {
+                state.currentIndex--;
+                renderCarousel();
+            }
+        });
+
+        nextCardPreview.addEventListener('click', () => {
+            if (state.currentIndex < state.cards.length - 1) {
+                state.currentIndex++;
+                renderCarousel();
+            }
+        });
+
+        // 터치 스와이프 지원 (모바일)
+        let touchStartX = 0;
+        activeCard.addEventListener('touchstart', (e) => {
+            touchStartX = e.changedTouches[0].screenX;
+        }, { passive: true });
+
+        activeCard.addEventListener('touchend', (e) => {
+            const touchEndX = e.changedTouches[0].screenX;
+            const diff = touchStartX - touchEndX;
+            if (Math.abs(diff) > 45) {
+                if (diff > 0 && state.currentIndex < state.cards.length - 1) {
+                    state.currentIndex++;
+                    renderCarousel();
+                } else if (diff < 0 && state.currentIndex > 0) {
+                    state.currentIndex--;
+                    renderCarousel();
+                }
+            }
+        }, { passive: true });
+
+        // 키보드 좌우 화살표 지원 (텍스트 편집 중이 아닐 때만)
+        document.addEventListener('keydown', (e) => {
+            if (document.activeElement.getAttribute('contenteditable') === 'true' || 
+                document.activeElement.tagName === 'TEXTAREA' || 
+                document.activeElement.tagName === 'INPUT') {
+                return;
+            }
+            if (e.key === 'ArrowLeft' && state.currentIndex > 0) {
+                state.currentIndex--;
+                renderCarousel();
+            } else if (e.key === 'ArrowRight' && state.currentIndex < state.cards.length - 1) {
+                state.currentIndex++;
+                renderCarousel();
+            }
+        });
+
+        // 다운로드 버튼 바인딩
+        downloadCurrentBtn.addEventListener('click', () => downloadSingleCard(state.currentIndex));
+        downloadAllBtn.addEventListener('click', downloadAllCards);
+
+        // 초기 렌더링 실행
+        downloadCurrentBtn.disabled = false;
+        downloadAllBtn.disabled = false;
+        renderCarousel();
+    </script>
+</body>
+</html>
